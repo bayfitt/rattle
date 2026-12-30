@@ -1,0 +1,51 @@
+name: Temporary Android emulator check for PR 4048
+on:
+  push:
+    branches:
+      - codex/android-emulator-check-4048-cedda-20261230
+permissions:
+  contents: read
+jobs:
+  instrumentation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Check out the exact PR source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: cedda247531f36bb4090a37bde8a01ec4192e9e8
+          persist-credentials: false
+      - name: Verify source and Java
+        run: |
+          test "$(git rev-parse HEAD)" = "cedda247531f36bb4090a37bde8a01ec4192e9e8"
+          echo "Android instrumentation source: $(git rev-parse HEAD)"
+          java -version
+          javac -version
+      - name: Enable KVM
+        run: |
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Install Android SDK 36 emulator packages
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          test -x "$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
+          export ANDROID_HOME="$sdk_root"
+          export ANDROID_SDK_ROOT="$sdk_root"
+          sdkmanager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$sdkmanager" --sdk_root="$sdk_root" --licenses
+          set -o pipefail
+          "$sdkmanager" --sdk_root="$sdk_root" \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "emulator" \
+            "system-images;android-36;google_apis;x86_64"
+          "$sdk_root/emulator/emulator" -accel-check
+      - name: Run APK instrumentation test on Android Emulator
+        run: |
+          python3 -B stack/ui-web/test_android.py \
+            --system-image "system-images;android-36;google_apis;x86_64"
